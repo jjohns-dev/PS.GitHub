@@ -24,7 +24,7 @@
     Author               = 'Justin Johns'
 
     # Copyright statement for this module
-    Copyright            = '(c) 2026 Justin Johns. All rights reserved.'
+    Copyright            = '(c) 2026 Justin Johns. Licensed under the MIT License.'
 
     # Description of the functionality provided by this module
     Description          = 'Portable PowerShell helpers wrapping the gh CLI and GitHub REST API. Targets stateful side-effect mistakes that author-time guidance cannot prevent: temp-body-file hygiene, missing OAuth scopes surfacing as opaque 404s, and tag-object-vs-commit-SHA confusion when pinning GitHub Actions.'
