@@ -40,19 +40,6 @@ Explicit non-goals are documented in
 
 ```powershell
 Install-PSResource -Name PS.GitHub -Scope CurrentUser
-# or, with PowerShellGet 2.x:
-Install-Module -Name PS.GitHub -Scope CurrentUser
-```
-
-**From a GitHub release (with [`SecurityTools`](https://github.com/jjohns-dev/SecurityTools)):**
-`Install-GitHubModule` consumes the release-workflow output directly —
-it fetches the latest release, downloads the `PS.GitHub-vX.Y.Z.zip` asset,
-extracts it to your module path, and unblocks the files:
-
-```powershell
-# Requires SecurityTools:
-# https://github.com/jjohns-dev/SecurityTools
-Install-GitHubModule -Account 'jjohns-dev' -Repository 'PS.GitHub'
 ```
 
 **From a clone:** import the manifest directly:
