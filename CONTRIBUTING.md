@@ -132,3 +132,57 @@ Before requesting review:
       cross-cutting rule, dependency swap) is captured in a new ADR under
       [`docs/adr/`](docs/adr/) following the
       [ADR format](docs/adr/0001-dedicated-module-repository.md).
+
+## Releasing
+
+A release is cut by pushing a `vX.Y.Z` tag. The
+[release workflow](.github/workflows/release.yml) then runs two jobs from
+[`pwsh-module-ci`](https://github.com/jjohns-dev/pwsh-module-ci):
+
+- `release` builds and tests the tagged commit and creates an immutable
+  GitHub release, with notes generated from the merged PRs' labels and the
+  `PS.GitHub-vX.Y.Z.zip` asset attached.
+- `publish` verifies that zip against the release's attestation, checks the
+  tag against the manifest, and uploads it to the PowerShell Gallery with the
+  `PSGALLERY_API_KEY` repository secret. A version the Gallery already has is
+  skipped. See the consumer guide's
+  [Publishing to the PowerShell Gallery](https://github.com/jjohns-dev/pwsh-module-ci/blob/main/docs/consumer-guide.md#publishing-to-the-powershell-gallery).
+
+On pull requests, `release` runs as a dry run that skips only the GitHub
+release, and `publish` is skipped.
+
+1. **Label every PR** with one of the labels in
+   [`.github/release.yml`](.github/release.yml), such as `enhancement`, `bug`
+   or `documentation`, so the release notes group it. Unlabeled PRs fall under
+   "Other Changes"; `ignore-for-release` leaves a PR out.
+2. **Set the version first.** `ModuleVersion` in
+   [`PS.GitHub.psd1`](PS.GitHub.psd1) must equal the tag's version. Bump it in
+   a PR and merge that before tagging: major for breaking changes, minor for
+   new functions or features, patch for fixes. The GitHub release does not
+   check this, and the zip is named from the manifest, so a mismatch ships a
+   release whose zip carries a different version than its tag; `publish`
+   then fails rather than upload it.
+3. **Tag the merge commit on `main`** once CI is green there, with an
+   annotated tag, and push it:
+
+   ```powershell
+   git tag -a v0.5.0 -m 'v0.5.0: <one-line summary>' <commit-sha>
+   git push origin v0.5.0
+   ```
+
+4. **Watch the `release` run** for the tag. Confirm the release page lists
+   the notes and the `PS.GitHub-vX.Y.Z.zip` asset, and that `publish`
+   uploaded the version to the
+   [Gallery](https://www.powershellgallery.com/packages/PS.GitHub). If
+   `publish` fails, fix the cause and re-run only that job, within 30 days of
+   the run.
+
+Never move, delete or reuse a version tag. If a release is wrong, fix forward
+with a new patch version: a Gallery version can be unlisted but never
+deleted.
+
+**The Gallery API key** should be scoped to `PS.GitHub` alone, and it expires
+after at most 365 days; the Gallery emails its owner ten days before.
+Regenerate it, update the
+secret with `gh secret set PSGALLERY_API_KEY -R jjohns-dev/PS.GitHub`, and
+re-run the failed `publish` job.
