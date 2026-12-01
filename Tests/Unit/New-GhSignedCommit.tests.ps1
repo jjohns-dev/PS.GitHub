@@ -304,6 +304,122 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
             }
         }
     }
+    Context -Name 'Line endings (ADR-12)' -Fixture {
+        BeforeEach {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -like '*git/ref/heads/main' } -MockWith {
+                    [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'basebasebasebasebasebasebasebasebasebase' } }
+                }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -like '*git/ref/heads/automation/x' } -MockWith { $null }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Method -in @('PATCH', 'POST', 'DELETE') } -MockWith { $null }
+                Mock -CommandName Invoke-Gh -MockWith {
+                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"oid"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+            }
+        }
+        It -Name 'leaves LF content unchanged with no warning (<Source>)' -ForEach @(
+            @{ Source = 'Content' }
+            @{ Source = 'LiteralPath' }
+        ) -Test {
+            InModuleScope 'PS.GitHub' -Parameters @{ Source = $Source } {
+                $text = 'a{0}b{0}' -f [char] 10
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+                $addition = @{ Path = 'a.txt' }
+                if ($Source -eq 'Content') { $addition.Content = $text }
+                else {
+                    $f = Join-Path -Path $TestDrive -ChildPath 'lf.txt'
+                    [System.IO.File]::WriteAllBytes($f, $bytes)
+                    $addition.LiteralPath = $f
+                }
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition $addition -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                $w | Should -BeNullOrEmpty
+                $script:captured.variables.input.fileChanges.additions[0].contents | Should -Be ([System.Convert]::ToBase64String($bytes))
+            }
+        }
+        It -Name 'warns on CRLF text and commits it unchanged (<Source>)' -ForEach @(
+            @{ Source = 'Content' }
+            @{ Source = 'LiteralPath' }
+        ) -Test {
+            InModuleScope 'PS.GitHub' -Parameters @{ Source = $Source } {
+                $text = 'a{0}b{0}' -f ([char] 13 + [char] 10)
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+                $addition = @{ Path = 'crlf.tf' }
+                if ($Source -eq 'Content') { $addition.Content = $text }
+                else {
+                    $f = Join-Path -Path $TestDrive -ChildPath 'crlf.txt'
+                    [System.IO.File]::WriteAllBytes($f, $bytes)
+                    $addition.LiteralPath = $f
+                }
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition $addition -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                @($w).Count | Should -Be 1
+                "$($w[0])" | Should -BeLike '*crlf.tf*CRLF*'
+                $script:captured.variables.input.fileChanges.additions[0].contents | Should -Be ([System.Convert]::ToBase64String($bytes))
+            }
+        }
+        It -Name 'normalizes CRLF to LF with -NormalizeLineEndings and does not warn (<Source>)' -ForEach @(
+            @{ Source = 'Content' }
+            @{ Source = 'LiteralPath' }
+        ) -Test {
+            InModuleScope 'PS.GitHub' -Parameters @{ Source = $Source } {
+                # CRLF, a lone CR that must survive, and a trailing CRLF.
+                $in = [byte[]] (0x61, 0x0D, 0x0A, 0x62, 0x0D, 0x63, 0x0D, 0x0A)
+                $expected = [byte[]] (0x61, 0x0A, 0x62, 0x0D, 0x63, 0x0A)
+                $addition = @{ Path = 'crlf.txt' }
+                if ($Source -eq 'Content') { $addition.Content = [System.Text.Encoding]::UTF8.GetString($in) }
+                else {
+                    $f = Join-Path -Path $TestDrive -ChildPath 'crlf2.txt'
+                    [System.IO.File]::WriteAllBytes($f, $in)
+                    $addition.LiteralPath = $f
+                }
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition $addition -NormalizeLineEndings -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                $w | Should -BeNullOrEmpty
+                $script:captured.variables.input.fileChanges.additions[0].contents | Should -Be ([System.Convert]::ToBase64String($expected))
+            }
+        }
+        It -Name 'preserves a UTF-8 BOM when normalizing' -Test {
+            InModuleScope 'PS.GitHub' {
+                $in = [byte[]] (0xEF, 0xBB, 0xBF, 0x61, 0x0D, 0x0A)
+                $f = Join-Path -Path $TestDrive -ChildPath 'bom.txt'
+                [System.IO.File]::WriteAllBytes($f, $in)
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition @{ Path = 'bom.txt'; LiteralPath = $f } -NormalizeLineEndings | Out-Null
+                $script:captured.variables.input.fileChanges.additions[0].contents | Should -Be ([System.Convert]::ToBase64String([byte[]] (0xEF, 0xBB, 0xBF, 0x61, 0x0A)))
+            }
+        }
+        It -Name 'never alters or warns on binary content (NormalizeLineEndings=<Switch>)' -ForEach @(
+            @{ Switch = $false }
+            @{ Switch = $true }
+        ) -Test {
+            InModuleScope 'PS.GitHub' -Parameters @{ Switch = $Switch } {
+                $bytes = [byte[]] (0x00, 0x0D, 0x0A, 0xFF, 0x0D, 0x0A)
+                $f = Join-Path -Path $TestDrive -ChildPath 'bin.dat'
+                [System.IO.File]::WriteAllBytes($f, $bytes)
+                $p = @{ NameWithOwner = 'o/r'; BaseBranch = 'main'; HeadBranch = 'automation/x'; Headline = 'x'; Addition = @{ Path = 'bin.dat'; LiteralPath = $f }; NormalizeLineEndings = $Switch }
+                New-GhSignedCommit @p -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                $w | Should -BeNullOrEmpty
+                $script:captured.variables.input.fileChanges.additions[0].contents | Should -Be ([System.Convert]::ToBase64String($bytes))
+            }
+        }
+        It -Name 'warns only for the CRLF addition in a mixed change set' -Test {
+            InModuleScope 'PS.GitHub' {
+                $adds = @(
+                    @{ Path = 'lf.txt'; Content = ('a{0}' -f [char] 10) }
+                    @{ Path = 'crlf.txt'; Content = ('a{0}' -f ([char] 13 + [char] 10)) }
+                )
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition $adds -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                @($w).Count | Should -Be 1
+                "$($w[0])" | Should -BeLike '*crlf.txt*'
+            }
+        }
+        It -Name 'surfaces the warning under -WhatIf without committing' -Test {
+            InModuleScope 'PS.GitHub' {
+                $crlf = 'a{0}' -f ([char] 13 + [char] 10)
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'x' -Addition @{ Path = 'c.txt'; Content = $crlf } -WhatIf -WarningVariable w -WarningAction SilentlyContinue | Out-Null
+                @($w).Count | Should -Be 1
+                Should -Invoke -CommandName Invoke-Gh -Times 0 -Exactly
+            }
+        }
+    }
     Context -Name 'GraphQL error handling' -Fixture {
         It -Name 'throws when the GraphQL response carries an errors array (HTTP 200 on error)' -Test {
             InModuleScope 'PS.GitHub' {

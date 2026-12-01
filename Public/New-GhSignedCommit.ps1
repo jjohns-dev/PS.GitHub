@@ -80,7 +80,23 @@ function New-GhSignedCommit {
         Example: `@{ Path = 'baseline/data.json'; Content = $json }` or
         `@{ Path = 'baseline/data.json'; LiteralPath = './data.json' }`.
 
+        **Line endings are committed as-is.** Neither source applies git's
+        `core.autocrlf` or `.gitattributes` normalization, so a CRLF
+        working-tree file is committed as CRLF, which on a repository that
+        expects LF produces a whole-file diff. When an addition's bytes
+        contain `\r\n` and no NUL byte (a cheap text heuristic), a
+        `Write-Warning` names the path. Pass `-NormalizeLineEndings` to
+        convert CRLF to LF for those text additions. Binary content (any
+        NUL byte) is never altered. See
+        [ADR-12](../docs/adr/0012-line-ending-handling-in-signed-commits.md).
+
         At least one `-Addition` or `-Deletion` is required.
+    .PARAMETER NormalizeLineEndings
+        Convert CRLF (`\r\n`) to LF (`\n`) in every addition whose bytes
+        look like text (contain no NUL byte) before it is committed. A
+        lone `\r` is left alone. Binary additions are never touched. When
+        set, the CRLF warning is not emitted. Default: off, so bytes are
+        committed exactly as given.
     .PARAMETER Deletion
         One or more repo-relative paths to delete, as a string array.
 
@@ -102,6 +118,11 @@ function New-GhSignedCommit {
         PS C:\> New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'auto/multi' -Headline 'chore: write two files' -Addition $changes -Deletion 'old.txt'
 
         Writes two files and deletes one in a single signed commit.
+    .EXAMPLE
+        PS C:\> New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'auto/tf' -Headline 'chore: update tf' -Addition @{ Path = 'main.tf'; LiteralPath = './main.tf' } -NormalizeLineEndings
+
+        Commits `main.tf` with CRLF converted to LF, as `git commit` would
+        with `core.autocrlf` on an LF repository.
     .NOTES
         Status: Beta
         - Uses the GitHub GraphQL `createCommitOnBranch` mutation:
@@ -147,7 +168,10 @@ function New-GhSignedCommit {
         [System.Collections.Hashtable[]] $Addition,
 
         [Parameter(HelpMessage = 'Repo-relative paths to delete.')]
-        [System.String[]] $Deletion
+        [System.String[]] $Deletion,
+
+        [Parameter(HelpMessage = 'Convert CRLF to LF in text additions (no NUL byte). Binary content is never altered.')]
+        [System.Management.Automation.SwitchParameter] $NormalizeLineEndings
     )
     Begin {
         Write-Verbose -Message ('Starting {0}: {1}' -f $MyInvocation.MyCommand, $NameWithOwner)
@@ -178,6 +202,34 @@ function New-GhSignedCommit {
                     Write-Error -Message ('Addition [{0}] LiteralPath not found: [{1}]' -f $change.Path, $change.LiteralPath) -ErrorAction Stop
                 }
                 $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $change.LiteralPath).Path)
+            }
+
+            # LINE ENDINGS. Bytes are committed as-is by default (documented,
+            # keeps binaries safe). A NUL byte marks content as binary and
+            # exempts it from both the warning and normalization (ADR-12).
+            if ([System.Array]::IndexOf($bytes, [System.Byte] 0) -lt 0) {
+                $hasCrlf = $false
+                for ($i = 0; $i -lt ($bytes.Length - 1); $i++) {
+                    if ($bytes[$i] -eq 13 -and $bytes[$i + 1] -eq 10) {
+                        $hasCrlf = $true
+                        break
+                    }
+                }
+                if ($hasCrlf) {
+                    if ($NormalizeLineEndings) {
+                        $normalized = [System.Collections.Generic.List[System.Byte]]::new($bytes.Length)
+                        for ($i = 0; $i -lt $bytes.Length; $i++) {
+                            if ($bytes[$i] -eq 13 -and ($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) {
+                                continue
+                            }
+                            $normalized.Add($bytes[$i])
+                        }
+                        $bytes = $normalized.ToArray()
+                    }
+                    else {
+                        Write-Warning -Message ('Addition [{0}] contains CRLF line endings and is committed as-is; git''s autocrlf/.gitattributes do not apply. Use -NormalizeLineEndings to convert CRLF to LF.' -f $change.Path)
+                    }
+                }
             }
 
             [ordered] @{ path = [System.String] $change.Path; contents = [System.Convert]::ToBase64String($bytes) }
