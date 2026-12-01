@@ -21,3 +21,12 @@ jobs:
       dry-run: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: write
+
+  # Publishes the zip on the tag's GitHub release to the PowerShell Gallery. Skipped on pull requests.
+  publish:
+    needs: release
+    uses: jjohns-dev/pwsh-module-ci/.github/workflows/publish-gallery.yml@v2
+    permissions:
+      contents: read
+    secrets:
+      PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}

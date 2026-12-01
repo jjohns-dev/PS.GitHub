@@ -25,10 +25,10 @@ function New-GhBody {
           6. Returns whatever the `ScriptBlock` returns (transparent
              passthrough).
 
-        See [ADR-2](../docs/adr/0002-scriptblock-wrapper-for-body-lifecycle.md)
-        for the wrapper-shape decision, [ADR-7](../docs/adr/0007-new-ghbody-paragraph-convention.md)
+        See ADR-2
+        for the wrapper-shape decision, ADR-7
         for the paragraph-handling behavior (convention only; no runtime
-        reflow or rejection), and [ADR-9](../docs/adr/0009-new-ghbody-using-guard-and-argumentlist.md)
+        reflow or rejection), and ADR-9
         for the `$using:` guard and `-ArgumentList`.
 
         Caller convention: prefer passing `-Text` as a `string[]` with one

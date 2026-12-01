@@ -24,15 +24,15 @@ function Invoke-GhApi {
         Internally invokes `gh` through the private `Invoke-Gh` wrapper,
         which owns `$PSNativeCommandUseErrorActionPreference` isolation
         (ADR-4) and `string[]` boundary normalization (ADR-6). See
-        [ADR-6](../docs/adr/0006-private-invoke-gh-wrapper.md).
+        ADR-6.
 
         This function does NOT implement `SupportsShouldProcess`. The
         caller is responsible for gating writes; most reconcilers pattern
         their public functions after `Invoke-WebRequest` /
         `Invoke-RestMethod` and gate writes via their own `-Apply` switch.
     .PARAMETER Path
-        The `gh api` path or endpoint (e.g. `'repos/PS-MCS/gh-org'`,
-        `'orgs/PS-MCS/code-security/configurations'`).
+        The `gh api` path or endpoint (e.g. `'repos/my-org/my-repo'`,
+        `'orgs/my-org/code-security/configurations'`).
     .PARAMETER Method
         HTTP method. Defaults to `GET`.
     .PARAMETER Body
@@ -54,16 +54,16 @@ function Invoke-GhApi {
         `[PSCustomObject]` or `[PSCustomObject[]]`), or `$null` for
         empty PUT/DELETE responses or `AllowNotFound` 404s.
     .EXAMPLE
-        PS C:\> Invoke-GhApi -Path 'orgs/PS-MCS/repos?per_page=100&type=all' -Paginate
+        PS C:\> Invoke-GhApi -Path 'orgs/my-org/repos?per_page=100&type=all' -Paginate
 
         Returns every repo in the org as an array of PSCustomObject.
     .EXAMPLE
-        PS C:\> Invoke-GhApi -Path 'repos/PS-MCS/gh-org/contents/.github/CODEOWNERS' -AllowNotFound
+        PS C:\> Invoke-GhApi -Path 'repos/my-org/my-repo/contents/.github/CODEOWNERS' -AllowNotFound
 
         Returns the Contents API record for the file, or `$null` if the
         file does not exist.
     .EXAMPLE
-        PS C:\> Invoke-GhApi -Path 'repos/PS-MCS/gh-org/contents/.github/dependabot.yml' -Method PUT -Body $json
+        PS C:\> Invoke-GhApi -Path 'repos/my-org/my-repo/contents/.github/dependabot.yml' -Method PUT -Body $json
 
         Writes the file via the Contents API. `$json` is a JSON string
         with `message` / `content` / `sha` / `branch` fields.

@@ -24,9 +24,9 @@ function New-GhSignedCommit {
         (`ps-github/tmp/<guid>`) created at the base tip, and `-HeadBranch`
         is then moved to the resulting commit in a single ref update. The
         throwaway ref is deleted in a `finally`. See
-        [ADR-10](../docs/adr/0010-atomic-ref-move-for-signed-commits.md).
+        ADR-10.
 
-        Promoted from `PS-MCS/gh-org`'s `New-SignedCommitOnBranch` with three
+        Promoted from an earlier `New-SignedCommitOnBranch` script with three
         refinements over that original:
 
           1. **Decoupled from the working tree.** The original read local
@@ -59,7 +59,7 @@ function New-GhSignedCommit {
             is inspected explicitly and StrictMode-safely
             (`PSObject.Properties.Name -contains 'errors'`).
     .PARAMETER NameWithOwner
-        Repository in `owner/name` form, e.g. `PS-MCS/gh-org`.
+        Repository in `owner/name` form, e.g. `my-org/my-repo`.
     .PARAMETER BaseBranch
         Branch whose head the new commit is placed on top of, e.g. `main`.
     .PARAMETER HeadBranch
@@ -88,7 +88,7 @@ function New-GhSignedCommit {
         `Write-Warning` names the path. Pass `-NormalizeLineEndings` to
         convert CRLF to LF for those text additions. Binary content (any
         NUL byte) is never altered. See
-        [ADR-12](../docs/adr/0012-line-ending-handling-in-signed-commits.md).
+        ADR-12.
 
         At least one `-Addition` or `-Deletion` is required.
     .PARAMETER NormalizeLineEndings
@@ -106,7 +106,7 @@ function New-GhSignedCommit {
     .OUTPUTS
         System.String. The oid (SHA) of the created commit.
     .EXAMPLE
-        PS C:\> New-GhSignedCommit -NameWithOwner 'PS-MCS/gh-org' -BaseBranch 'main' -HeadBranch 'automation/codeowners-baseline' -Headline 'chore(baseline): refresh CODEOWNERS baseline (auto)' -Addition @{ Path = 'codeowners/baseline/codeowners-baseline.json'; LiteralPath = './codeowners-baseline.json' }
+        PS C:\> New-GhSignedCommit -NameWithOwner 'my-org/my-repo' -BaseBranch 'main' -HeadBranch 'automation/codeowners-baseline' -Headline 'chore(baseline): refresh CODEOWNERS baseline (auto)' -Addition @{ Path = 'codeowners/baseline/codeowners-baseline.json'; LiteralPath = './codeowners-baseline.json' }
 
         Replaces the automation branch with a single GitHub-signed commit
         off `main` carrying the manifest, and returns its oid.
@@ -127,16 +127,16 @@ function New-GhSignedCommit {
         Status: Beta
         - Uses the GitHub GraphQL `createCommitOnBranch` mutation:
           https://docs.github.com/graphql/reference/mutations#createcommitonbranch
-        - Promoted from `PS-MCS/gh-org`'s `New-SignedCommitOnBranch` under
-          the incident-driven axis ([ADR-3](../docs/adr/0003-rejected-function-scope.md):
+        - Promoted from an earlier `New-SignedCommitOnBranch` script under
+          the incident-driven axis (ADR-3:
           two live callers depend on it) and the determinism axis
-          ([ADR-8](../docs/adr/0008-determinism-vs-knowledge-criterion.md):
+          (ADR-8:
           base64 encoding, `expectedHeadOid` guard, the GraphQL-200-on-error
           trap, atomic ref-move semantics, and native-preference isolation
           are enforced as one unit -- a strong "ship code, not prose" case).
         - The commit is staged on a throwaway `ps-github/tmp/<guid>` branch
           so an open PR on `-HeadBranch` is never auto-closed
-          ([ADR-10](../docs/adr/0010-atomic-ref-move-for-signed-commits.md),
+          (ADR-10,
           issue #29).
         - Preference isolation and `string[]` normalization happen inside
           `Invoke-Gh` (ADR-4, ADR-6); the REST calls route through

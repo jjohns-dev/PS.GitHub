@@ -41,7 +41,7 @@ function Invoke-Gh {
         System.Management.Automation.PSCustomObject with keys `ExitCode`,
         `Output`, `Arguments`, `Duration`.
     .EXAMPLE
-        PS C:\> $r = Invoke-Gh -Arguments @('api', 'repos/PS-MCS/gh-org')
+        PS C:\> $r = Invoke-Gh -Arguments @('api', 'repos/my-org/my-repo')
         PS C:\> if ($r.ExitCode -eq 0) { $r.Output | Out-String | ConvertFrom-Json }
     .EXAMPLE
         PS C:\> $r = Invoke-Gh -Arguments @('api', 'repos/o/r/contents/f', '-X', 'PUT', '--input', '-') -StandardInput $jsonBody
