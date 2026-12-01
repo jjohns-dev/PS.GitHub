@@ -121,6 +121,9 @@ $commit = @{
 }
 $oid = New-GhSignedCommit @commit
 
+# Line endings are committed as-is (no autocrlf / .gitattributes). CRLF text
+# triggers a warning; add -NormalizeLineEndings to convert CRLF to LF.
+
 # Check the authenticated token's expiration (no side effects; caller decides).
 $exp = Get-GhTokenExpiration
 if ($exp.HasExpiration -and $exp.DaysRemaining -le 30) {
