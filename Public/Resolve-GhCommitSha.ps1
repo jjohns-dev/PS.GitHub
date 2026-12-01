@@ -69,7 +69,7 @@ function Resolve-GhCommitSha {
           that `{ref}` accepts either a commit SHA, a branch, or a tag:
           https://docs.github.com/rest/commits/commits#get-a-commit
         - Graded `Beta` (from `Stable`) under
-          [ADR-8](../docs/adr/0008-determinism-vs-knowledge-criterion.md):
+          ADR-8:
           this function's primary value is *knowledge* (which endpoint to
           use) rather than *determinism*. The endpoint-choice knowledge is
           also documented in the `pwsh-cli-json` skill. Retained in v0.1.x

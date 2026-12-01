@@ -60,9 +60,9 @@ function Get-GhTokenExpiration {
         - Uses `gh api /user --include` to capture response headers.
           Requires the `gh` CLI on `PATH` and an authenticated session.
         - Promoted from an earlier `Test-PatExpiration` script under the
-          incident-driven axis ([ADR-3](../docs/adr/0003-rejected-function-scope.md):
+          incident-driven axis (ADR-3:
           three baseline workflows depend on it) and the determinism axis
-          ([ADR-8](../docs/adr/0008-determinism-vs-knowledge-criterion.md):
+          (ADR-8:
           the `--include` header extraction plus threshold math is the
           composable-wrong core; the "which header / which token types"
           knowledge stays in the `pwsh-cli-json` skill and the CI

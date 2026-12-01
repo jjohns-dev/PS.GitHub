@@ -24,7 +24,7 @@ function New-GhSignedCommit {
         (`ps-github/tmp/<guid>`) created at the base tip, and `-HeadBranch`
         is then moved to the resulting commit in a single ref update. The
         throwaway ref is deleted in a `finally`. See
-        [ADR-10](../docs/adr/0010-atomic-ref-move-for-signed-commits.md).
+        ADR-10.
 
         Promoted from an earlier `New-SignedCommitOnBranch` script with three
         refinements over that original:
@@ -88,7 +88,7 @@ function New-GhSignedCommit {
         `Write-Warning` names the path. Pass `-NormalizeLineEndings` to
         convert CRLF to LF for those text additions. Binary content (any
         NUL byte) is never altered. See
-        [ADR-12](../docs/adr/0012-line-ending-handling-in-signed-commits.md).
+        ADR-12.
 
         At least one `-Addition` or `-Deletion` is required.
     .PARAMETER NormalizeLineEndings
@@ -128,15 +128,15 @@ function New-GhSignedCommit {
         - Uses the GitHub GraphQL `createCommitOnBranch` mutation:
           https://docs.github.com/graphql/reference/mutations#createcommitonbranch
         - Promoted from an earlier `New-SignedCommitOnBranch` script under
-          the incident-driven axis ([ADR-3](../docs/adr/0003-rejected-function-scope.md):
+          the incident-driven axis (ADR-3:
           two live callers depend on it) and the determinism axis
-          ([ADR-8](../docs/adr/0008-determinism-vs-knowledge-criterion.md):
+          (ADR-8:
           base64 encoding, `expectedHeadOid` guard, the GraphQL-200-on-error
           trap, atomic ref-move semantics, and native-preference isolation
           are enforced as one unit -- a strong "ship code, not prose" case).
         - The commit is staged on a throwaway `ps-github/tmp/<guid>` branch
           so an open PR on `-HeadBranch` is never auto-closed
-          ([ADR-10](../docs/adr/0010-atomic-ref-move-for-signed-commits.md),
+          (ADR-10,
           issue #29).
         - Preference isolation and `string[]` normalization happen inside
           `Invoke-Gh` (ADR-4, ADR-6); the REST calls route through

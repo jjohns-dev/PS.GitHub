@@ -1,7 +1,7 @@
 # PS.GitHub
 
 [![ci](https://github.com/jjohns-dev/PS.GitHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjohns-dev/PS.GitHub/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jjohns-dev/PS.GitHub/blob/main/LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-7.4%2B-blue?logo=powershell&logoColor=white)](https://github.com/PowerShell/PowerShell)
 [![GitHub release](https://img.shields.io/github/v/release/jjohns-dev/PS.GitHub)](https://github.com/jjohns-dev/PS.GitHub/releases/latest)
 
@@ -25,7 +25,7 @@ See the [ADRs](https://github.com/jjohns-dev/PS.GitHub/tree/main/docs/adr) for a
 | Native-command exit handling, silent 404 for optional resources, empty 204 short-circuit, pagination flatten, `string[]` boundary normalization | `Invoke-GhApi` (foundation wrapper the other helpers build on) |
 
 Explicit non-goals are documented in
-[`docs/adr/0003-rejected-function-scope.md`](docs/adr/0003-rejected-function-scope.md).
+[`docs/adr/0003-rejected-function-scope.md`](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0003-rejected-function-scope.md).
 
 ## Requirements
 
@@ -130,28 +130,32 @@ if ($exp.HasExpiration -and $exp.DaysRemaining -le 30) {
 
 ## Cross-cutting behavior
 
-Every public function honors four rules — see
-[`AGENTS.md`](AGENTS.md#cross-cutting-rules-every-public-function-honors)
+Every public function honors five rules — see
+[`AGENTS.md`](https://github.com/jjohns-dev/PS.GitHub/blob/main/AGENTS.md#cross-cutting-rules-every-public-function-honors)
 for the full statement and rationale:
 
 1. Isolates `$PSNativeCommandUseErrorActionPreference` inside its own scope
    so a caller with strict native-error handling cannot short-circuit the
    wrapper's exit-code logic.
-   ([ADR 4](docs/adr/0004-native-command-preference-isolation.md))
+   ([ADR 4](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0004-native-command-preference-isolation.md))
 2. Normalizes `string[]` input to a single `string` at the boundary so
    `git show` / `gh view -q .body` capture patterns work.
 3. Does not use `--jq` / `--query` for filter/project — callers receive
    deserialized objects and use the pwsh pipeline.
 4. Owns temp-body lifecycle end-to-end — see
-   [ADR 2](docs/adr/0002-scriptblock-wrapper-for-body-lifecycle.md).
+   [ADR 2](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0002-scriptblock-wrapper-for-body-lifecycle.md).
+5. Rejects `$using:` inside a `New-GhBody -ScriptBlock` before writing the
+   temp file — the block runs in the caller's session, so reference caller
+   variables directly or pass them via `-ArgumentList` — see
+   [ADR 9](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0009-new-ghbody-using-guard-and-argumentlist.md).
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the new-function checklist and
+See [`CONTRIBUTING.md`](https://github.com/jjohns-dev/PS.GitHub/blob/main/CONTRIBUTING.md) for the new-function checklist and
 function template. New functions require Pester tests, comment-based help
 with a `.NOTES Status:` line, and an entry in `FunctionsToExport` in
-[`PS.GitHub.psd1`](PS.GitHub.psd1).
+[`PS.GitHub.psd1`](https://github.com/jjohns-dev/PS.GitHub/blob/main/PS.GitHub.psd1).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/jjohns-dev/PS.GitHub/blob/main/LICENSE).

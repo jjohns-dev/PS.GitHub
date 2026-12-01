@@ -24,7 +24,7 @@ function Invoke-GhApi {
         Internally invokes `gh` through the private `Invoke-Gh` wrapper,
         which owns `$PSNativeCommandUseErrorActionPreference` isolation
         (ADR-4) and `string[]` boundary normalization (ADR-6). See
-        [ADR-6](../docs/adr/0006-private-invoke-gh-wrapper.md).
+        ADR-6.
 
         This function does NOT implement `SupportsShouldProcess`. The
         caller is responsible for gating writes; most reconcilers pattern
