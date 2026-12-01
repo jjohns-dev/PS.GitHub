@@ -162,11 +162,11 @@ release, and `publish` is skipped.
    check this, and the zip is named from the manifest, so a mismatch ships a
    release whose zip carries a different version than its tag; `publish`
    then fails rather than upload it.
-3. **Tag the merge commit on `main`** once CI is green there, with an
-   annotated tag, and push it:
+3. **Tag the merge commit on `main`** once CI is green there, with a
+   signed tag, and push it:
 
    ```powershell
-   git tag -a v0.5.0 -m 'v0.5.0: <one-line summary>' <commit-sha>
+   git tag -s v0.5.0 -m 'v0.5.0: <one-line summary>' <commit-sha>
    git push origin v0.5.0
    ```
 
