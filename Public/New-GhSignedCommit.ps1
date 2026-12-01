@@ -207,24 +207,14 @@ function New-GhSignedCommit {
             # LINE ENDINGS. Bytes are committed as-is by default (documented,
             # keeps binaries safe). A NUL byte marks content as binary and
             # exempts it from both the warning and normalization (ADR-12).
+            # Latin-1 maps bytes 1:1 to chars, so string Contains/Replace stay
+            # byte-exact (BOM and multi-byte UTF-8 untouched) and run natively.
             if ([System.Array]::IndexOf($bytes, [System.Byte] 0) -lt 0) {
-                $hasCrlf = $false
-                for ($i = 0; $i -lt ($bytes.Length - 1); $i++) {
-                    if ($bytes[$i] -eq 13 -and $bytes[$i + 1] -eq 10) {
-                        $hasCrlf = $true
-                        break
-                    }
-                }
-                if ($hasCrlf) {
+                $latin1 = [System.Text.Encoding]::Latin1
+                $text = $latin1.GetString($bytes)
+                if ($text.Contains("`r`n")) {
                     if ($NormalizeLineEndings) {
-                        $normalized = [System.Collections.Generic.List[System.Byte]]::new($bytes.Length)
-                        for ($i = 0; $i -lt $bytes.Length; $i++) {
-                            if ($bytes[$i] -eq 13 -and ($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) {
-                                continue
-                            }
-                            $normalized.Add($bytes[$i])
-                        }
-                        $bytes = $normalized.ToArray()
+                        $bytes = $latin1.GetBytes($text.Replace("`r`n", "`n"))
                     }
                     else {
                         Write-Warning -Message ('Addition [{0}] contains CRLF line endings and is committed as-is; git''s autocrlf/.gitattributes do not apply. Use -NormalizeLineEndings to convert CRLF to LF.' -f $change.Path)
