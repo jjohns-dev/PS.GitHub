@@ -49,12 +49,13 @@ git clone https://github.com/jjohns-dev/PS.GitHub.git
 Import-Module ./PS.GitHub/PS.GitHub.psd1
 ```
 
-In CI (GitHub Actions), install from the Gallery and pin the version:
+In CI (GitHub Actions), install from the Gallery:
 
 ```yaml
 - shell: pwsh
   run: |
-    Install-PSResource -Name PS.GitHub -Version 0.4.1 -Scope CurrentUser -TrustRepository
+    # Add -Version to pin an exact release, or a range such as '[0.4.1, )' for a minimum.
+    Install-PSResource -Name PS.GitHub -Scope CurrentUser -TrustRepository
     Import-Module PS.GitHub
 ```
 
