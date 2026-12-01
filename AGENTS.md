@@ -89,12 +89,12 @@ PS.GitHub/
   .devcontainer/         devcontainer + Dockerfile (installs gh CLI)
   .github/
     workflows/ci.yml     Pester + PSScriptAnalyzer, matrix on ubuntu + windows
-    workflows/release.yml   fires on `v*.*.*` tag push; creates GitHub Release with .zip artifact
+    workflows/release.yml   fires on `v*.*.*` tag push; creates GitHub Release with .zip artifact, then publishes that zip to the PowerShell Gallery
     release.yml          auto-generated-release-notes categorization by PR label
     dependabot.yml
     CODEOWNERS
   .vscode/               editor settings + PSScriptAnalyzer rules
-  Build/                 build.ps1 shim for the shared pwsh-module-ci harness (see its consumer guide, "Running the build locally")
+  Build/                 build.ps1 shim for the shared pwsh-module-ci harness (see its consumer guide, "Running the build locally"), plus harness.psd1 settings (GalleryReadiness)
   Public/                one .ps1 per exported function, Verb-Noun.ps1
   Private/               internal helpers, NOT exported
   Tests/                 Pester tests, Tests/Unit/<Function>.tests.ps1

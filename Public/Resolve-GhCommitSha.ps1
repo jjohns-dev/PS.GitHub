@@ -22,7 +22,7 @@ function Resolve-GhCommitSha {
             a tag-object SHA is not a commit and cannot be `git checkout`ed
             for inspection.
 
-        This is a real trap: on 2026-06-17 the `PS-MCS/gh-org` PR that pinned
+        This is a real trap: on 2026-06-17 a PR that pinned
         `actions/checkout@v6.0.3` initially used `/git/refs/tags`, which
         returned `9f698171...` (tag object), then had to be corrected to the
         commit SHA `df4cb1c069...` from `/commits/v6.0.3`. The two SHAs

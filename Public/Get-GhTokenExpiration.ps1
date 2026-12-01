@@ -9,8 +9,8 @@ function Get-GhTokenExpiration {
         requesting token has an expiration date set. Fine-grained and classic
         PATs both expose this header; OAuth tokens and `GITHUB_TOKEN` do not.
 
-        This is the deterministic core extracted from `PS-MCS/gh-org`'s
-        `Test-PatExpiration`. The presentation concerns of that script -- the
+        This is the deterministic core extracted from an earlier
+        `Test-PatExpiration` script. The presentation concerns of that script -- the
         `Write-Warning`, the `GITHUB_STEP_SUMMARY` block, and the forced
         `exit 0` -- are deliberately **not** promoted: they are
         Actions-coupled and belong in the workflow glue, not the module. This
@@ -59,14 +59,14 @@ function Get-GhTokenExpiration {
         Status: Beta
         - Uses `gh api /user --include` to capture response headers.
           Requires the `gh` CLI on `PATH` and an authenticated session.
-        - Promoted from `PS-MCS/gh-org`'s `Test-PatExpiration` under the
+        - Promoted from an earlier `Test-PatExpiration` script under the
           incident-driven axis ([ADR-3](../docs/adr/0003-rejected-function-scope.md):
           three baseline workflows depend on it) and the determinism axis
           ([ADR-8](../docs/adr/0008-determinism-vs-knowledge-criterion.md):
           the `--include` header extraction plus threshold math is the
           composable-wrong core; the "which header / which token types"
           knowledge stays in the `pwsh-cli-json` skill and the CI
-          presentation stays in gh-org). Graded `Beta`: a moderate, not
+          presentation stays in the calling workflow). Graded `Beta`: a moderate, not
           strong, determinism case.
     #>
     [CmdletBinding()]

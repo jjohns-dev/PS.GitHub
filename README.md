@@ -11,7 +11,7 @@ the module targets a curated set of recurring pain points that always-on
 author-time guidance cannot prevent, because the mistakes involve stateful
 side effects that outlive the author's attention span.
 
-**Status:** v0.1.0 shipped 2026-07-02. See the [ADRs](docs/adr/) for architectural decisions and the closed [tracking issue #1](https://github.com/jjohns-dev/PS.GitHub/issues/1) for the original design rationale.
+See the [ADRs](https://github.com/jjohns-dev/PS.GitHub/tree/main/docs/adr) for architectural decisions and the closed [tracking issue #1](https://github.com/jjohns-dev/PS.GitHub/issues/1) for the original design rationale. Release notes are on the [releases page](https://github.com/jjohns-dev/PS.GitHub/releases).
 
 ## What it prevents
 
@@ -22,7 +22,7 @@ side effects that outlive the author's attention span.
 | Tag-object SHA vs. commit SHA confusion when pinning GitHub Actions | `Resolve-GhCommitSha` (`/commits/{ref}` by default; `-CrossCheck` warns on disagreement) |
 | Unsigned CI commits rejected by a verified-signature ruleset | `New-GhSignedCommit` (GitHub-signed commit via GraphQL `createCommitOnBranch`; single clean commit off the base tip) |
 | PATs silently expiring and breaking a workflow opaquely | `Get-GhTokenExpiration` (side-effect-free probe returning `{ HasExpiration; ExpiresAt; DaysRemaining }`) |
-| Native-command exit handling, silent 404 for optional resources, empty 204 short-circuit, pagination flatten, `string[]` boundary normalization | `Invoke-GhApi` (foundation wrapper used by the other three) |
+| Native-command exit handling, silent 404 for optional resources, empty 204 short-circuit, pagination flatten, `string[]` boundary normalization | `Invoke-GhApi` (foundation wrapper the other helpers build on) |
 
 Explicit non-goals are documented in
 [`docs/adr/0003-rejected-function-scope.md`](docs/adr/0003-rejected-function-scope.md).
@@ -34,12 +34,17 @@ Explicit non-goals are documented in
   requirements are endpoint-specific and enforced by `Test-GhAuthScope` at
   the point of use.
 
-## Install (v0.1.0)
+## Install
 
-`v0.1.0` is a git-tag-only release; there is no PSGallery publish yet.
-There are two install paths.
+**From the [PowerShell Gallery](https://www.powershellgallery.com/packages/PS.GitHub)** (from `v0.4.1`):
 
-**Preferred (with [`SecurityTools`](https://github.com/jjohns-dev/SecurityTools)):**
+```powershell
+Install-PSResource -Name PS.GitHub -Scope CurrentUser
+# or, with PowerShellGet 2.x:
+Install-Module -Name PS.GitHub -Scope CurrentUser
+```
+
+**From a GitHub release (with [`SecurityTools`](https://github.com/jjohns-dev/SecurityTools)):**
 `Install-GitHubModule` consumes the release-workflow output directly —
 it fetches the latest release, downloads the `PS.GitHub-vX.Y.Z.zip` asset,
 extracts it to your module path, and unblocks the files:
@@ -50,31 +55,23 @@ extracts it to your module path, and unblocks the files:
 Install-GitHubModule -Account 'jjohns-dev' -Repository 'PS.GitHub'
 ```
 
-**Manual (without SecurityTools):** install by path from a clone:
+**From a clone:** import the manifest directly:
 
 ```powershell
 git clone https://github.com/jjohns-dev/PS.GitHub.git
-Install-Module -Path ./PS.GitHub -Scope CurrentUser -Force
-# or, for a single-shot import without site-wide install:
 Import-Module ./PS.GitHub/PS.GitHub.psd1
 ```
 
-In CI (GitHub Actions), the equivalent is:
+In CI (GitHub Actions), install from the Gallery and pin the version:
 
 ```yaml
-- uses: actions/checkout@... # your consumer repo
-- uses: actions/checkout@... # PS.GitHub, checked out to ./PS.GitHub
-  with:
-    repository: jjohns-dev/PS.GitHub
-    ref: v0.1.0
-    path: PS.GitHub
 - shell: pwsh
-  run: Import-Module ./PS.GitHub/PS.GitHub.psd1
+  run: |
+    Install-PSResource -Name PS.GitHub -Version 0.4.1 -Scope CurrentUser -TrustRepository
+    Import-Module PS.GitHub
 ```
 
 ## Quickstart
-
-Once `v0.1.0` is tagged, the functions are usable like this:
 
 ```powershell
 # Wrapped gh api with silent-404 and pagination flatten.
