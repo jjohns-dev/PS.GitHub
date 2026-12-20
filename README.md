@@ -91,6 +91,10 @@ foreach ($n in $issueNumbers) {
 # Preflight OAuth scope before a write that would 404 without it.
 Test-GhAuthScope -RequiredScope 'workflow'
 
+# With more than one host logged in, check the host you are about to write to
+# (default: github.com); the remediation names the same host.
+Test-GhAuthScope -RequiredScope 'workflow' -Hostname 'ghe.example.com'
+
 # Resolve a tag to a commit SHA for Actions pinning.
 $sha = Resolve-GhCommitSha -Owner actions -Repo checkout -Ref v6.0.3
 

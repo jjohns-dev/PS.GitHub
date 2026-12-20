@@ -56,7 +56,7 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
                 $r | Should -BeTrue
             }
         }
-        It -Name 'passes the (auth, status) arg pair to Invoke-Gh' -Test {
+        It -Name 'passes (auth, status, --active, --hostname, github.com) to Invoke-Gh by default' -Test {
             InModuleScope 'PS.GitHub' {
                 Mock -CommandName Invoke-Gh -MockWith {
                     [PSCustomObject] @{
@@ -68,9 +68,12 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
                 }
                 Test-GhAuthScope -RequiredScope 'workflow' | Out-Null
                 Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
-                    $Arguments.Count -eq 2 -and
+                    $Arguments.Count -eq 5 -and
                     $Arguments[0] -eq 'auth' -and
-                    $Arguments[1] -eq 'status'
+                    $Arguments[1] -eq 'status' -and
+                    $Arguments[2] -eq '--active' -and
+                    $Arguments[3] -eq '--hostname' -and
+                    $Arguments[4] -eq 'github.com'
                 }
             }
         }
@@ -138,6 +141,78 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
             }
         }
     }
+    Context -Name 'Multi-host sessions (-Hostname)' -Fixture {
+        BeforeEach {
+            # Fixture mirroring `gh auth status` with two hosts logged in: a
+            # block per host. The github.com token has `workflow`; the GHE
+            # token does not. The mock behaves like gh and returns only the
+            # block for the host passed via --hostname, so a function that
+            # omits --hostname would parse the github.com block (listed
+            # first) regardless of the host it was asked about. The fixture
+            # lives in module script scope because the mock body runs there.
+            InModuleScope 'PS.GitHub' {
+                $script:TwoHostBlocks = @{
+                    'github.com'      = @(
+                        'github.com'
+                        '  [OK] Logged in to github.com account octocat (keyring)'
+                        '  - Active account: true'
+                        '  - Git operations protocol: https'
+                        "  - Token scopes: 'repo', 'workflow'"
+                    )
+                    'ghe.example.com' = @(
+                        'ghe.example.com'
+                        '  [OK] Logged in to ghe.example.com account octocat (keyring)'
+                        '  - Active account: true'
+                        '  - Git operations protocol: https'
+                        "  - Token scopes: 'repo', 'read:org'"
+                    )
+                }
+                Mock -CommandName Invoke-Gh -MockWith {
+                    $hostIndex = [System.Array]::IndexOf($Arguments, '--hostname')
+                    if ($hostIndex -ge 0) {
+                        $out = $script:TwoHostBlocks[$Arguments[$hostIndex + 1]]
+                    }
+                    else {
+                        $out = @($script:TwoHostBlocks['github.com']) + @($script:TwoHostBlocks['ghe.example.com'])
+                    }
+                    [PSCustomObject] @{
+                        ExitCode = 0
+                        Output = $out
+                        Arguments = $Arguments
+                        Duration = [System.TimeSpan]::Zero
+                    }
+                }
+            }
+        }
+        It -Name 'fails when the scope exists only on the non-target host' -Test {
+            # `workflow` is on github.com only; the target is the GHE host.
+            InModuleScope 'PS.GitHub' {
+                { Test-GhAuthScope -RequiredScope 'workflow' -Hostname 'ghe.example.com' } |
+                    Should -Throw -ExpectedMessage '*gh auth refresh -h ghe.example.com -s workflow*'
+            }
+        }
+        It -Name 'passes when the scope exists on the target host but not on the first-listed host' -Test {
+            # `read:org` is on the GHE host only; github.com is listed first.
+            InModuleScope 'PS.GitHub' {
+                Test-GhAuthScope -RequiredScope 'read:org' -Hostname 'ghe.example.com' | Should -BeTrue
+            }
+        }
+        It -Name 'defaults to github.com when -Hostname is omitted' -Test {
+            InModuleScope 'PS.GitHub' {
+                Test-GhAuthScope -RequiredScope 'workflow' | Should -BeTrue
+                { Test-GhAuthScope -RequiredScope 'read:org' } |
+                    Should -Throw -ExpectedMessage '*gh auth refresh -h github.com -s read:org*'
+            }
+        }
+        It -Name 'passes the -Hostname value through to gh auth status' -Test {
+            InModuleScope 'PS.GitHub' {
+                Test-GhAuthScope -RequiredScope 'read:org' -Hostname 'ghe.example.com' | Out-Null
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    ($Arguments -join ' ') -eq 'auth status --active --hostname ghe.example.com'
+                }
+            }
+        }
+    }
     Context -Name 'Not-authenticated error path' -Fixture {
         It -Name 'throws with the gh auth login remediation when gh auth status exits non-zero' -Test {
             InModuleScope 'PS.GitHub' {
@@ -151,6 +226,20 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
                 }
                 { Test-GhAuthScope -RequiredScope 'workflow' } |
                     Should -Throw -ExpectedMessage '*gh auth login*'
+            }
+        }
+        It -Name 'names the target host in the gh auth login remediation' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{
+                        ExitCode = 1
+                        Output = @('You are not logged into any accounts on ghe.example.com')
+                        Arguments = $Arguments
+                        Duration = [System.TimeSpan]::Zero
+                    }
+                }
+                { Test-GhAuthScope -RequiredScope 'workflow' -Hostname 'ghe.example.com' } |
+                    Should -Throw -ExpectedMessage '*gh auth login -h ghe.example.com*'
             }
         }
     }
@@ -176,6 +265,9 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
         }
         It -Name 'rejects an empty RequiredScope' -Test {
             { Test-GhAuthScope -RequiredScope @() } | Should -Throw
+        }
+        It -Name 'rejects an empty Hostname' -Test {
+            { Test-GhAuthScope -RequiredScope 'workflow' -Hostname '' } | Should -Throw
         }
     }
 }
