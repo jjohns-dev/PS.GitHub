@@ -42,11 +42,16 @@
   hermetic and cross-platform.
 - If the function is **exported**, add its name to `FunctionsToExport` in
   [`PS.GitHub.psd1`](PS.GitHub.psd1).
-- Honor the four cross-cutting rules from
-  [`AGENTS.md`](AGENTS.md#cross-cutting-rules-every-public-function-honors):
-  isolate `$PSNativeCommandUseErrorActionPreference`, normalize `string[]`
-  at the boundary, do not use `--jq`/`--query` for filter/project, and
-  never leave the caller responsible for temp-file cleanup.
+- Honor the cross-cutting rules in
+  [`AGENTS.md`](AGENTS.md#cross-cutting-rules-every-public-function-honors),
+  which is the authoritative list. In short: isolate
+  `$PSNativeCommandUseErrorActionPreference`, normalize `string[]` at the
+  boundary, do not use `--jq`/`--query` for filter/project, never leave the
+  caller responsible for temp-file cleanup, never write `$using:` inside a
+  `New-GhBody -ScriptBlock`, and, if the function calls gh, take an
+  optional `-Hostname`, resolve it with the private `Resolve-GhHostname`,
+  and pass the result to every gh call as `--hostname`
+  ([ADR 13](docs/adr/0013-host-targeting-for-gh-calls.md)).
 - Run `Analyze` and `Test` locally before opening the PR (see
   [Running the build locally](#running-the-build-locally)).
 

@@ -14,9 +14,14 @@ BeforeAll {
     # loaded instance, so tear down any pre-existing copy first.
     Get-Module -Name 'PS.GitHub' | Remove-Module -Force
     Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    # ADR-13: the default host follows GH_HOST. Clear it so assertions do not
+    # depend on the developer's environment; restore it in AfterAll.
+    $script:SavedGhHost = $env:GH_HOST
+    $env:GH_HOST = $null
 }
 
 AfterAll {
+    $env:GH_HOST = $script:SavedGhHost
     Remove-Module -Name 'PS.GitHub' -Force -ErrorAction SilentlyContinue
 }
 
@@ -202,6 +207,30 @@ Describe -Name 'Test-GhAuthScope' -Fixture {
                 Test-GhAuthScope -RequiredScope 'workflow' | Should -BeTrue
                 { Test-GhAuthScope -RequiredScope 'read:org' } |
                     Should -Throw -ExpectedMessage '*gh auth refresh -h github.com -s read:org*'
+            }
+        }
+        It -Name 'defaults to GH_HOST when -Hostname is omitted (ADR-13)' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                try {
+                    Test-GhAuthScope -RequiredScope 'read:org' | Should -BeTrue
+                    { Test-GhAuthScope -RequiredScope 'workflow' } |
+                        Should -Throw -ExpectedMessage '*gh auth refresh -h ghe.example.com -s workflow*'
+                }
+                finally {
+                    $env:GH_HOST = $null
+                }
+            }
+        }
+        It -Name 'prefers -Hostname over GH_HOST' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                try {
+                    Test-GhAuthScope -RequiredScope 'workflow' -Hostname 'github.com' | Should -BeTrue
+                }
+                finally {
+                    $env:GH_HOST = $null
+                }
             }
         }
         It -Name 'passes the -Hostname value through to gh auth status' -Test {

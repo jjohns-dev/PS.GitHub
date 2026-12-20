@@ -19,6 +19,8 @@ function Get-GhTokenExpiration {
 
         The output object is:
 
+          - `Hostname`      [string]   -- the GitHub host whose token was
+            probed (see `-Hostname`).
           - `HasExpiration` [bool]     -- `$false` when the token exposes no
             expiration header (OAuth token / `GITHUB_TOKEN`).
           - `ExpiresAt`     [datetime] -- the UTC expiry instant, or `$null`
@@ -36,15 +38,22 @@ function Get-GhTokenExpiration {
         The `gh` call routes through the private `Invoke-Gh` wrapper, which
         owns `$PSNativeCommandUseErrorActionPreference` isolation (ADR-4) and
         the structured exit-code return (ADR-6).
+    .PARAMETER Hostname
+        The GitHub host whose token is probed (e.g. `github.com` or a GitHub
+        Enterprise host such as `example.ghe.com`). Defaults to
+        `$env:GH_HOST` when set, else `github.com`. The resolved host is
+        passed to `gh api` as `--hostname` and returned in the output's
+        `Hostname` property, so the result always names the host it
+        describes.
     .INPUTS
         None.
     .OUTPUTS
-        System.Management.Automation.PSCustomObject with keys `HasExpiration`,
-        `ExpiresAt`, `DaysRemaining`.
+        System.Management.Automation.PSCustomObject with keys `Hostname`,
+        `HasExpiration`, `ExpiresAt`, `DaysRemaining`.
     .EXAMPLE
         PS C:\> Get-GhTokenExpiration
 
-        Returns e.g. `HasExpiration=$true; ExpiresAt=[datetime]'2027-06-17 17:43:34Z';
+        Returns e.g. `Hostname='github.com'; HasExpiration=$true; ExpiresAt=[datetime]'2027-06-17 17:43:34Z';
         DaysRemaining=412` for a PAT, or `HasExpiration=$false` with null
         `ExpiresAt`/`DaysRemaining` for a token without an expiry.
     .EXAMPLE
@@ -55,6 +64,11 @@ function Get-GhTokenExpiration {
 
         The warn-within-N-days presentation lives in the caller (e.g. a
         workflow step), not in the module.
+    .EXAMPLE
+        PS C:\> Get-GhTokenExpiration -Hostname 'example.ghe.com'
+
+        Reports the expiry of the token for the GitHub Enterprise host
+        rather than whichever host gh would pick by default.
     .NOTES
         Status: Beta
         - Uses `gh api /user --include` to capture response headers.
@@ -71,16 +85,21 @@ function Get-GhTokenExpiration {
     #>
     [CmdletBinding()]
     [OutputType([System.Management.Automation.PSCustomObject])]
-    Param()
+    Param(
+        [Parameter(HelpMessage = 'GitHub host whose token is probed. Defaults to GH_HOST, else github.com.')]
+        [ValidateNotNullOrEmpty()]
+        [System.String] $Hostname
+    )
     Begin {
         Write-Verbose -Message ('Starting {0}' -f $MyInvocation.MyCommand)
     }
     Process {
         # Cheap API call to elicit the expiration header. --include dumps the
         # response headers to stdout before the body; the body is ignored.
-        $result = Invoke-Gh -Arguments @('api', '/user', '--include')
+        $targetHost = Resolve-GhHostname -Hostname $Hostname
+        $result = Invoke-Gh -Arguments @('api', '/user', '--include', '--hostname', $targetHost)
         if ($result.ExitCode -ne 0) {
-            Write-Error -Message ('gh api /user probe failed (exit {0}): {1}' -f $result.ExitCode, ($result.Output | Out-String)) -ErrorAction Stop
+            Write-Error -Message ('gh api /user probe failed on {0} (exit {1}): {2}' -f $targetHost, $result.ExitCode, ($result.Output | Out-String)) -ErrorAction Stop
         }
 
         # Normalize to lines regardless of whether Output is string[] or a
@@ -92,6 +111,7 @@ function Get-GhTokenExpiration {
             # Absent header: the token has no expiration (OAuth / GITHUB_TOKEN).
             # This is a normal state, not an error.
             return [PSCustomObject] [ordered] @{
+                Hostname      = $targetHost
                 HasExpiration = $false
                 ExpiresAt     = $null
                 DaysRemaining = $null
@@ -116,6 +136,7 @@ function Get-GhTokenExpiration {
         $daysRemaining = [System.Int32] [System.Math]::Floor(($expDate - [System.DateTime]::UtcNow).TotalDays)
 
         [PSCustomObject] [ordered] @{
+            Hostname      = $targetHost
             HasExpiration = $true
             ExpiresAt     = $expDate
             DaysRemaining = $daysRemaining

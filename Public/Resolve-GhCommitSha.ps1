@@ -44,6 +44,11 @@ function Resolve-GhCommitSha {
         returned tag-object SHA disagrees with the commit SHA. Silently
         no-ops when the ref is not a tag (branches and commit SHAs return
         HTTP 404 from the tags endpoint).
+    .PARAMETER Hostname
+        The GitHub host that serves the repository (e.g. `github.com` or a
+        GitHub Enterprise host such as `example.ghe.com`). Defaults to
+        `$env:GH_HOST` when set, else `github.com`. Forwarded to every
+        `Invoke-GhApi` call.
     .INPUTS
         None.
     .OUTPUTS
@@ -60,6 +65,10 @@ function Resolve-GhCommitSha {
         annotated-tag object dereferences to a different SHA (as is typical
         for `actions/*` annotated releases), emits a warning naming both
         SHAs; returns the commit SHA regardless.
+    .EXAMPLE
+        PS C:\> Resolve-GhCommitSha -Owner my-org -Repo my-action -Ref v1.2.0 -Hostname 'example.ghe.com'
+
+        Resolves the tag on a GitHub Enterprise host.
     .NOTES
         Status: Beta
         - Uses `Invoke-GhApi` internally. Inherits its silent-404 handling
@@ -93,17 +102,24 @@ function Resolve-GhCommitSha {
         [System.String] $Ref,
 
         [Parameter(HelpMessage = 'Also query /git/refs/tags/{Ref} and warn on tag-object-vs-commit SHA disagreement.')]
-        [System.Management.Automation.SwitchParameter] $CrossCheck
+        [System.Management.Automation.SwitchParameter] $CrossCheck,
+
+        [Parameter(HelpMessage = 'GitHub host that serves the repository. Defaults to GH_HOST, else github.com.')]
+        [ValidateNotNullOrEmpty()]
+        [System.String] $Hostname
     )
     Begin {
         Write-Verbose -Message ('Starting {0}: {1}/{2}@{3}' -f $MyInvocation.MyCommand, $Owner, $Repo, $Ref)
     }
     Process {
+        # Resolve once so both calls target the same host (ADR-13).
+        $targetHost = Resolve-GhHostname -Hostname $Hostname
+
         # Primary path: /repos/{owner}/{repo}/commits/{ref} always returns a
         # commit, whether $Ref is a tag, branch, or SHA. This is the endpoint
         # Actions pins should use.
         $commitPath = 'repos/{0}/{1}/commits/{2}' -f $Owner, $Repo, $Ref
-        $commit = Invoke-GhApi -Path $commitPath
+        $commit = Invoke-GhApi -Path $commitPath -Hostname $targetHost
         $commitSha = $commit.sha
 
         if ($CrossCheck) {
@@ -112,7 +128,7 @@ function Resolve-GhCommitSha {
             # -AllowNotFound so Invoke-GhApi returns $null in that case rather
             # than raising a terminating error.
             $tagPath = 'repos/{0}/{1}/git/refs/tags/{2}' -f $Owner, $Repo, $Ref
-            $tag = Invoke-GhApi -Path $tagPath -AllowNotFound
+            $tag = Invoke-GhApi -Path $tagPath -AllowNotFound -Hostname $targetHost
 
             if ($null -ne $tag -and $tag.object.sha -ne $commitSha) {
                 # Annotated-tag case: /git/refs/tags returns the tag-object

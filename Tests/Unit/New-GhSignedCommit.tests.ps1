@@ -21,9 +21,14 @@ BeforeAll {
     # loaded instance, so tear down any pre-existing copy first.
     Get-Module -Name 'PS.GitHub' | Remove-Module -Force
     Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    # ADR-13: the default host follows GH_HOST. Clear it so assertions do not
+    # depend on the developer's environment; restore it in AfterAll.
+    $script:SavedGhHost = $env:GH_HOST
+    $env:GH_HOST = $null
 }
 
 AfterAll {
+    $env:GH_HOST = $script:SavedGhHost
     Remove-Module -Name 'PS.GitHub' -Force -ErrorAction SilentlyContinue
 }
 
@@ -39,7 +44,7 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
                     [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'oldoldoldoldoldoldoldoldoldoldoldoldoldo' } }
                 }
                 Mock -CommandName Invoke-Gh -MockWith {
-                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    $script:captured = Get-Content -LiteralPath $Arguments[$Arguments.IndexOf('--input') + 1] -Raw | ConvertFrom-Json
                     [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"newcommitoid1234"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
                 }
 
@@ -234,7 +239,7 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
                 # Read the payload New-GhBody wrote to the temp file (still on
                 # disk during the ScriptBlock) and stash it for assertions.
                 Mock -CommandName Invoke-Gh -MockWith {
-                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    $script:captured = Get-Content -LiteralPath $Arguments[$Arguments.IndexOf('--input') + 1] -Raw | ConvertFrom-Json
                     [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"oid"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
                 }
 
@@ -263,7 +268,7 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
                 }
                 Mock -CommandName Invoke-GhApi -ParameterFilter { $Method -in @('PATCH', 'POST', 'DELETE') } -MockWith { $null }
                 Mock -CommandName Invoke-Gh -MockWith {
-                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    $script:captured = Get-Content -LiteralPath $Arguments[$Arguments.IndexOf('--input') + 1] -Raw | ConvertFrom-Json
                     [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"oid"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
                 }
 
@@ -293,7 +298,7 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
                 }
                 Mock -CommandName Invoke-GhApi -ParameterFilter { $Method -in @('PATCH', 'POST', 'DELETE') } -MockWith { $null }
                 Mock -CommandName Invoke-Gh -MockWith {
-                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    $script:captured = Get-Content -LiteralPath $Arguments[$Arguments.IndexOf('--input') + 1] -Raw | ConvertFrom-Json
                     [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"oid"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
                 }
 
@@ -313,7 +318,7 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
                 Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -like '*git/ref/heads/automation/x' } -MockWith { $null }
                 Mock -CommandName Invoke-GhApi -ParameterFilter { $Method -in @('PATCH', 'POST', 'DELETE') } -MockWith { $null }
                 Mock -CommandName Invoke-Gh -MockWith {
-                    $script:captured = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
+                    $script:captured = Get-Content -LiteralPath $Arguments[$Arguments.IndexOf('--input') + 1] -Raw | ConvertFrom-Json
                     [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"oid"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
                 }
             }
@@ -521,4 +526,59 @@ Describe -Name 'New-GhSignedCommit' -Fixture {
             { New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'h' -Headline '' -Addition @{ Path = 'a'; Content = 'b' } } | Should -Throw
         }
     }
-}
+    Context -Name 'Host targeting (ADR-13)' -Fixture {
+        BeforeEach {
+            $env:GH_HOST = $null
+        }
+        AfterEach {
+            $env:GH_HOST = $null
+        }
+        It -Name 'sends every REST call and the GraphQL mutation to -Hostname' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-GhApi -MockWith { $null }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -eq 'repos/o/r/git/ref/heads/main' } -MockWith {
+                    [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'basebasebasebasebasebasebasebasebasebase' } }
+                }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -eq 'repos/o/r/git/ref/heads/automation/x' } -MockWith {
+                    [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'oldoldoldoldoldoldoldoldoldoldoldoldoldo' } }
+                }
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"newcommitoid1234"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'chore: x' -Addition @{ Path = 'a.txt'; Content = 'alpha' } -Hostname 'ghe.example.com' | Out-Null
+
+                # Base read, head probe, staging POST, head PATCH, staging DELETE.
+                Should -Invoke -CommandName Invoke-GhApi -Times 5 -Exactly -ParameterFilter { $Hostname -eq 'ghe.example.com' }
+                Should -Invoke -CommandName Invoke-GhApi -Times 0 -Exactly -ParameterFilter { $Hostname -ne 'ghe.example.com' }
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $Arguments[1] -eq 'graphql' -and $i -ge 0 -and $Arguments[$i + 1] -eq 'ghe.example.com'
+                }
+            }
+        }
+        It -Name 'resolves the default host from GH_HOST for every call' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-GhApi -MockWith { $null }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -eq 'repos/o/r/git/ref/heads/main' } -MockWith {
+                    [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'basebasebasebasebasebasebasebasebasebase' } }
+                }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -eq 'repos/o/r/git/ref/heads/automation/x' } -MockWith {
+                    [PSCustomObject] @{ object = [PSCustomObject] @{ sha = 'oldoldoldoldoldoldoldoldoldoldoldoldoldo' } }
+                }
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{"data":{"createCommitOnBranch":{"commit":{"oid":"newcommitoid1234"}}}}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'automation/x' -Headline 'chore: x' -Addition @{ Path = 'a.txt'; Content = 'alpha' } | Out-Null
+
+                Should -Invoke -CommandName Invoke-GhApi -Times 0 -Exactly -ParameterFilter { $Hostname -ne 'ghe.example.com' }
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'ghe.example.com'
+                }
+            }
+        }
+        It -Name 'rejects an empty -Hostname' -Test {
+            { New-GhSignedCommit -NameWithOwner 'o/r' -BaseBranch 'main' -HeadBranch 'h' -Headline 'x' -Addition @{ Path = 'a'; Content = 'b' } -Hostname '' } | Should -Throw
+        }
+    }}

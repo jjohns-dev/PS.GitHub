@@ -213,12 +213,7 @@ Describe -Name 'New-GhBody' -Fixture {
             $before = @(Get-ChildItem -LiteralPath $tempDir -File -ErrorAction SilentlyContinue).Count
 
             $sb = { param($p) $using:someVar }
-            try {
-                New-GhBody -Text 'x' -ScriptBlock $sb
-            }
-            catch {
-                # expected
-            }
+            { New-GhBody -Text 'x' -ScriptBlock $sb } | Should -Throw
 
             $after = @(Get-ChildItem -LiteralPath $tempDir -File -ErrorAction SilentlyContinue).Count
             ($after - $before) | Should -BeLessOrEqual 0
