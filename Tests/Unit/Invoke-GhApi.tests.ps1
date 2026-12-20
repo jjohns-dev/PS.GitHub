@@ -17,9 +17,14 @@ BeforeAll {
     # loaded instance, so tear down any pre-existing copy first.
     Get-Module -Name 'PS.GitHub' | Remove-Module -Force
     Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    # ADR-13: the default host follows GH_HOST. Clear it so assertions do not
+    # depend on the developer's environment; restore it in AfterAll.
+    $script:SavedGhHost = $env:GH_HOST
+    $env:GH_HOST = $null
 }
 
 AfterAll {
+    $env:GH_HOST = $script:SavedGhHost
     Remove-Module -Name 'PS.GitHub' -Force -ErrorAction SilentlyContinue
 }
 
@@ -209,4 +214,52 @@ Describe -Name 'Invoke-GhApi' -Fixture {
             }
         }
     }
-}
+    Context -Name 'Host targeting (ADR-13)' -Fixture {
+        BeforeEach {
+            $env:GH_HOST = $null
+        }
+        AfterEach {
+            $env:GH_HOST = $null
+        }
+        It -Name 'passes --hostname github.com when neither -Hostname nor GH_HOST is set' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                Invoke-GhApi -Path 'repos/o/r' | Out-Null
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'github.com' -and @($Arguments | Where-Object { $_ -eq '--hostname' }).Count -eq 1
+                }
+            }
+        }
+        It -Name 'passes --hostname from GH_HOST when -Hostname is omitted' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                Invoke-GhApi -Path 'repos/o/r' | Out-Null
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'ghe.example.com'
+                }
+            }
+        }
+        It -Name 'passes --hostname from -Hostname, overriding GH_HOST' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = '{}'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                Invoke-GhApi -Path 'repos/o/r' -Method PUT -Body '{}' -Hostname 'other.example.com' | Out-Null
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'other.example.com'
+                }
+            }
+        }
+        It -Name 'rejects an empty -Hostname' -Test {
+            { Invoke-GhApi -Path 'repos/o/r' -Hostname '' } | Should -Throw
+        }
+    }}

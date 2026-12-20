@@ -20,6 +20,8 @@ function Invoke-GhApi {
             or a per-line `string[]` (normalized by `Invoke-Gh`).
           - Empty PUT/DELETE responses return `$null` instead of raising a
             JSON parse error.
+          - The request always carries `--hostname`, resolved from
+            `-Hostname`, else `$env:GH_HOST`, else `github.com` (ADR-13).
 
         Internally invokes `gh` through the private `Invoke-Gh` wrapper,
         which owns `$PSNativeCommandUseErrorActionPreference` isolation
@@ -47,6 +49,11 @@ function Invoke-GhApi {
         Use for existence checks against endpoints where "absent" is a
         valid state (e.g. Contents API reads for optional files, Custom
         Properties on repos with none set).
+    .PARAMETER Hostname
+        The GitHub host to send the request to (e.g. `github.com` or a
+        GitHub Enterprise host such as `example.ghe.com`). Defaults to
+        `$env:GH_HOST` when set, else `github.com`; the resolved host is
+        always passed to `gh api` as `--hostname`.
     .INPUTS
         None.
     .OUTPUTS
@@ -67,6 +74,11 @@ function Invoke-GhApi {
 
         Writes the file via the Contents API. `$json` is a JSON string
         with `message` / `content` / `sha` / `branch` fields.
+    .EXAMPLE
+        PS C:\> Invoke-GhApi -Path 'repos/my-org/my-repo' -Hostname 'example.ghe.com'
+
+        Reads the repository from the GitHub Enterprise host, regardless of
+        `GH_HOST` or any other logged-in host.
     .NOTES
         Status: Stable
         - Requires the `gh` CLI on `PATH` and an authenticated session
@@ -94,7 +106,11 @@ function Invoke-GhApi {
         [System.Management.Automation.SwitchParameter] $Paginate,
 
         [Parameter(HelpMessage = 'Return $null on HTTP 404 instead of raising a terminating error.')]
-        [System.Management.Automation.SwitchParameter] $AllowNotFound
+        [System.Management.Automation.SwitchParameter] $AllowNotFound,
+
+        [Parameter(HelpMessage = 'GitHub host for the request. Defaults to GH_HOST, else github.com.')]
+        [ValidateNotNullOrEmpty()]
+        [System.String] $Hostname
     )
     Begin {
         Write-Verbose -Message ('Starting {0}: {1} {2}' -f $MyInvocation.MyCommand, $Method, $Path)
@@ -102,7 +118,7 @@ function Invoke-GhApi {
     Process {
         # Build the gh arg array. -X <Method> IS explicit even for GET so the
         # error message below always includes the HTTP method.
-        $ghArgs = @('api', $Path, '-X', $Method, '-H', 'Accept: application/vnd.github+json')
+        $ghArgs = @('api', $Path, '-X', $Method, '-H', 'Accept: application/vnd.github+json', '--hostname', (Resolve-GhHostname -Hostname $Hostname))
         if ($Paginate) {
             $ghArgs += '--paginate'
         }

@@ -101,6 +101,12 @@ function New-GhSignedCommit {
         One or more repo-relative paths to delete, as a string array.
 
         At least one `-Addition` or `-Deletion` is required.
+    .PARAMETER Hostname
+        The GitHub host that serves the repository (e.g. `github.com` or a
+        GitHub Enterprise host such as `example.ghe.com`). Defaults to
+        `$env:GH_HOST` when set, else `github.com`. Resolved once and used
+        for every REST call and the GraphQL mutation, so the whole sequence
+        targets one host.
     .INPUTS
         None.
     .OUTPUTS
@@ -123,6 +129,10 @@ function New-GhSignedCommit {
 
         Commits `main.tf` with CRLF converted to LF, as `git commit` would
         with `core.autocrlf` on an LF repository.
+    .EXAMPLE
+        PS C:\> New-GhSignedCommit -NameWithOwner 'my-org/my-repo' -BaseBranch 'main' -HeadBranch 'auto/data' -Headline 'chore: refresh data' -Addition @{ Path = 'data.json'; Content = $json } -Hostname 'example.ghe.com'
+
+        Writes the signed commit on a GitHub Enterprise host.
     .NOTES
         Status: Beta
         - Uses the GitHub GraphQL `createCommitOnBranch` mutation:
@@ -171,7 +181,11 @@ function New-GhSignedCommit {
         [System.String[]] $Deletion,
 
         [Parameter(HelpMessage = 'Convert CRLF to LF in text additions (no NUL byte). Binary content is never altered.')]
-        [System.Management.Automation.SwitchParameter] $NormalizeLineEndings
+        [System.Management.Automation.SwitchParameter] $NormalizeLineEndings,
+
+        [Parameter(HelpMessage = 'GitHub host that serves the repository. Defaults to GH_HOST, else github.com.')]
+        [ValidateNotNullOrEmpty()]
+        [System.String] $Hostname
     )
     Begin {
         Write-Verbose -Message ('Starting {0}: {1}' -f $MyInvocation.MyCommand, $NameWithOwner)
@@ -232,13 +246,16 @@ function New-GhSignedCommit {
             [ordered] @{ path = $path }
         }
 
+        # Resolve the host once so every call below targets it (ADR-13).
+        $targetHost = Resolve-GhHostname -Hostname $Hostname
+
         # RESOLVE THE BASE BRANCH HEAD. Read-only; runs before ShouldProcess.
-        $baseRef = Invoke-GhApi -Path ('repos/{0}/git/ref/heads/{1}' -f $NameWithOwner, $BaseBranch)
+        $baseRef = Invoke-GhApi -Path ('repos/{0}/git/ref/heads/{1}' -f $NameWithOwner, $BaseBranch) -Hostname $targetHost
         $baseSha = $baseRef.object.sha
 
         # Probe HeadBranch now so the post-commit move knows whether to PATCH
         # or POST. -AllowNotFound turns a missing branch into $null.
-        $headRef = Invoke-GhApi -Path ('repos/{0}/git/ref/heads/{1}' -f $NameWithOwner, $HeadBranch) -AllowNotFound
+        $headRef = Invoke-GhApi -Path ('repos/{0}/git/ref/heads/{1}' -f $NameWithOwner, $HeadBranch) -AllowNotFound -Hostname $targetHost
 
         if (-not $PSCmdlet.ShouldProcess($HeadBranch, ('Create signed commit off {0}' -f $BaseBranch))) {
             return
@@ -274,7 +291,7 @@ function New-GhSignedCommit {
         # so HeadBranch is never momentarily equal to BaseBranch, which is
         # the state that makes GitHub auto-close an open PR (ADR-10).
         $stagingBody = @{ ref = ('refs/heads/{0}' -f $stagingBranch); sha = $baseSha } | ConvertTo-Json -Compress
-        Invoke-GhApi -Path ('repos/{0}/git/refs' -f $NameWithOwner) -Method POST -Body $stagingBody | Out-Null
+        Invoke-GhApi -Path ('repos/{0}/git/refs' -f $NameWithOwner) -Method POST -Body $stagingBody -Hostname $targetHost | Out-Null
 
         try {
             # CREATE THE SIGNED COMMIT. The payload is written UTF-8 (no BOM)
@@ -284,7 +301,7 @@ function New-GhSignedCommit {
             # call through Invoke-Gh (ADR-6) rather than `& gh` directly.
             $response = New-GhBody -Text $payload -ScriptBlock {
                 param($payloadPath)
-                $result = Invoke-Gh -Arguments @('api', 'graphql', '--input', $payloadPath)
+                $result = Invoke-Gh -Arguments @('api', 'graphql', '--hostname', $targetHost, '--input', $payloadPath)
                 if ($result.ExitCode -ne 0) {
                     Write-Error -Message ('createCommitOnBranch call failed: {0}' -f ($result.Output | Out-String)) -ErrorAction Stop
                 }
@@ -305,11 +322,11 @@ function New-GhSignedCommit {
             # straight to the signed commit, with no intermediate state.
             if ($null -ne $headRef) {
                 $moveBody = @{ sha = $newOid; force = $true } | ConvertTo-Json -Compress
-                Invoke-GhApi -Path ('repos/{0}/git/refs/heads/{1}' -f $NameWithOwner, $HeadBranch) -Method PATCH -Body $moveBody | Out-Null
+                Invoke-GhApi -Path ('repos/{0}/git/refs/heads/{1}' -f $NameWithOwner, $HeadBranch) -Method PATCH -Body $moveBody -Hostname $targetHost | Out-Null
             }
             else {
                 $createBody = @{ ref = ('refs/heads/{0}' -f $HeadBranch); sha = $newOid } | ConvertTo-Json -Compress
-                Invoke-GhApi -Path ('repos/{0}/git/refs' -f $NameWithOwner) -Method POST -Body $createBody | Out-Null
+                Invoke-GhApi -Path ('repos/{0}/git/refs' -f $NameWithOwner) -Method POST -Body $createBody -Hostname $targetHost | Out-Null
             }
 
             $newOid
@@ -318,7 +335,7 @@ function New-GhSignedCommit {
             # Best-effort: an orphaned throwaway ref is harmless, and a failed
             # cleanup must not mask the real error from the try block.
             try {
-                Invoke-GhApi -Path ('repos/{0}/git/refs/heads/{1}' -f $NameWithOwner, $stagingBranch) -Method DELETE -AllowNotFound | Out-Null
+                Invoke-GhApi -Path ('repos/{0}/git/refs/heads/{1}' -f $NameWithOwner, $stagingBranch) -Method DELETE -AllowNotFound -Hostname $targetHost | Out-Null
             }
             catch {
                 Write-Warning -Message ('Failed to delete throwaway ref [{0}]: {1}' -f $stagingBranch, $_.Exception.Message)

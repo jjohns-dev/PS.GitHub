@@ -15,9 +15,14 @@ BeforeAll {
     # loaded instance, so tear down any pre-existing copy first.
     Get-Module -Name 'PS.GitHub' | Remove-Module -Force
     Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    # ADR-13: the default host follows GH_HOST. Clear it so assertions do not
+    # depend on the developer's environment; restore it in AfterAll.
+    $script:SavedGhHost = $env:GH_HOST
+    $env:GH_HOST = $null
 }
 
 AfterAll {
+    $env:GH_HOST = $script:SavedGhHost
     Remove-Module -Name 'PS.GitHub' -Force -ErrorAction SilentlyContinue
 }
 
@@ -164,4 +169,34 @@ Describe -Name 'Resolve-GhCommitSha' -Fixture {
             { Resolve-GhCommitSha -Owner o -Repo r -Ref '' } | Should -Throw
         }
     }
-}
+    Context -Name 'Host targeting (ADR-13)' -Fixture {
+        BeforeEach {
+            $env:GH_HOST = $null
+        }
+        AfterEach {
+            $env:GH_HOST = $null
+        }
+        It -Name 'forwards -Hostname to both Invoke-GhApi calls' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -like '*/commits/*' } -MockWith {
+                    [PSCustomObject] @{ sha = 'cccccccccccccccccccccccccccccccccccccccc' }
+                }
+                Mock -CommandName Invoke-GhApi -ParameterFilter { $Path -like '*/git/refs/tags/*' } -MockWith { $null }
+                Resolve-GhCommitSha -Owner o -Repo r -Ref v1 -CrossCheck -Hostname 'ghe.example.com' | Out-Null
+                Should -Invoke -CommandName Invoke-GhApi -Times 2 -Exactly -ParameterFilter { $Hostname -eq 'ghe.example.com' }
+            }
+        }
+        It -Name 'resolves the default host from GH_HOST' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-GhApi -MockWith {
+                    [PSCustomObject] @{ sha = 'cccccccccccccccccccccccccccccccccccccccc' }
+                }
+                Resolve-GhCommitSha -Owner o -Repo r -Ref v1 | Out-Null
+                Should -Invoke -CommandName Invoke-GhApi -Times 1 -Exactly -ParameterFilter { $Hostname -eq 'ghe.example.com' }
+            }
+        }
+        It -Name 'rejects an empty -Hostname' -Test {
+            { Resolve-GhCommitSha -Owner o -Repo r -Ref v1 -Hostname '' } | Should -Throw
+        }
+    }}

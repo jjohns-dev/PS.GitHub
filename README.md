@@ -91,9 +91,10 @@ foreach ($n in $issueNumbers) {
 # Preflight OAuth scope before a write that would 404 without it.
 Test-GhAuthScope -RequiredScope 'workflow'
 
-# With more than one host logged in, check the host you are about to write to
-# (default: github.com); the remediation names the same host.
+# Every gh-calling function takes -Hostname. Without it, the host is GH_HOST
+# when set, else github.com, so a preflight and the writes after it agree.
 Test-GhAuthScope -RequiredScope 'workflow' -Hostname 'ghe.example.com'
+Invoke-GhApi -Path 'repos/my-org/my-repo' -Hostname 'ghe.example.com'
 
 # Resolve a tag to a commit SHA for Actions pinning.
 $sha = Resolve-GhCommitSha -Owner actions -Repo checkout -Ref v6.0.3
@@ -116,13 +117,13 @@ $oid = New-GhSignedCommit @commit
 # Check the authenticated token's expiration (no side effects; caller decides).
 $exp = Get-GhTokenExpiration
 if ($exp.HasExpiration -and $exp.DaysRemaining -le 30) {
-    Write-Warning ('Token expires in {0} days (on {1:yyyy-MM-dd}).' -f $exp.DaysRemaining, $exp.ExpiresAt)
+    Write-Warning ('Token expires in {0} days (on {1:yyyy-MM-dd}) on {2}.' -f $exp.DaysRemaining, $exp.ExpiresAt, $exp.Hostname)
 }
 ```
 
 ## Cross-cutting behavior
 
-Every public function honors five rules — see
+Every public function honors six rules — see
 [`AGENTS.md`](https://github.com/jjohns-dev/PS.GitHub/blob/main/AGENTS.md#cross-cutting-rules-every-public-function-honors)
 for the full statement and rationale:
 
@@ -140,6 +141,10 @@ for the full statement and rationale:
    temp file — the block runs in the caller's session, so reference caller
    variables directly or pass them via `-ArgumentList` — see
    [ADR 9](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0009-new-ghbody-using-guard-and-argumentlist.md).
+6. Every function that calls gh takes an optional `-Hostname` and always
+   passes `--hostname` to gh. Without `-Hostname`, the host is `GH_HOST`
+   when set, else `github.com` — see
+   [ADR 13](https://github.com/jjohns-dev/PS.GitHub/blob/main/docs/adr/0013-host-targeting-for-gh-calls.md).
 
 ## Contributing
 

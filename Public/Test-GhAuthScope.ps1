@@ -20,7 +20,9 @@ function Test-GhAuthScope {
 
             gh auth refresh -h github.com -s workflow
 
-        Only the host named by `-Hostname` (default `github.com`) is checked.
+        Only the host named by `-Hostname` is checked. Without `-Hostname`,
+        that is `$env:GH_HOST` when set, else `github.com` -- the same host
+        the module's other functions send their requests to (ADR-13).
         With several hosts logged in, `gh auth status` without a host prints
         one block per host; checking the first block would test whichever
         host gh lists first rather than the host the caller is about to write
@@ -57,7 +59,8 @@ function Test-GhAuthScope {
     .PARAMETER Hostname
         The GitHub host whose active token is checked, and the host named in
         the remediation commands (e.g. `github.com` or a GitHub Enterprise
-        host such as `example.ghe.com`). Defaults to `github.com`. Pass the
+        host such as `example.ghe.com`). Defaults to `$env:GH_HOST` when set,
+        else `github.com`, matching the module's other functions. Pass the
         host the caller is about to write to when more than one host is
         logged in.
     .INPUTS
@@ -103,12 +106,15 @@ function Test-GhAuthScope {
 
         [Parameter(HelpMessage = 'GitHub host to check and to name in the remediation commands.')]
         [ValidateNotNullOrEmpty()]
-        [System.String] $Hostname = 'github.com'
+        [System.String] $Hostname
     )
     Begin {
         Write-Verbose -Message ('Starting {0}' -f $MyInvocation.MyCommand)
     }
     Process {
+        # Same host rule as every other gh-calling function (ADR-13).
+        $Hostname = Resolve-GhHostname -Hostname $Hostname
+
         # Ask gh for the active account's auth state on the target host only.
         # Without --hostname, gh prints a block per logged-in host and the
         # first "Token scopes:" line would belong to whichever host gh lists

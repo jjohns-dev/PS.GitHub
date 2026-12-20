@@ -15,9 +15,14 @@ BeforeAll {
     # loaded instance, so tear down any pre-existing copy first.
     Get-Module -Name 'PS.GitHub' | Remove-Module -Force
     Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    # ADR-13: the default host follows GH_HOST. Clear it so assertions do not
+    # depend on the developer's environment; restore it in AfterAll.
+    $script:SavedGhHost = $env:GH_HOST
+    $env:GH_HOST = $null
 }
 
 AfterAll {
+    $env:GH_HOST = $script:SavedGhHost
     Remove-Module -Name 'PS.GitHub' -Force -ErrorAction SilentlyContinue
 }
 
@@ -148,4 +153,67 @@ Describe -Name 'Get-GhTokenExpiration' -Fixture {
             }
         }
     }
-}
+    Context -Name 'Host targeting (ADR-13)' -Fixture {
+        BeforeEach {
+            $env:GH_HOST = $null
+        }
+        AfterEach {
+            $env:GH_HOST = $null
+        }
+        It -Name 'probes github.com and names it in the output by default' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = @('HTTP/2.0 200 OK', '', '{"login":"octocat"}'); Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                (Get-GhTokenExpiration).Hostname | Should -Be 'github.com'
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'github.com'
+                }
+            }
+        }
+        It -Name 'probes GH_HOST when -Hostname is omitted' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 0; Output = @('HTTP/2.0 200 OK', '', '{"login":"octocat"}'); Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                (Get-GhTokenExpiration).Hostname | Should -Be 'ghe.example.com'
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'ghe.example.com'
+                }
+            }
+        }
+        It -Name 'probes -Hostname and names it in the output when a header is present' -Test {
+            InModuleScope 'PS.GitHub' {
+                $env:GH_HOST = 'ghe.example.com'
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{
+                        ExitCode  = 0
+                        Output    = @('HTTP/2.0 200 OK', 'github-authentication-token-expiration: 2099-01-01 00:00:00 UTC', '', '{"login":"octocat"}')
+                        Arguments = $Arguments
+                        Duration  = [System.TimeSpan]::Zero
+                    }
+                }
+                $r = Get-GhTokenExpiration -Hostname 'other.example.com'
+                $r.Hostname | Should -Be 'other.example.com'
+                $r.HasExpiration | Should -BeTrue
+                Should -Invoke -CommandName Invoke-Gh -Times 1 -Exactly -ParameterFilter {
+                    $i = [System.Array]::IndexOf($Arguments, '--hostname')
+                    $i -ge 0 -and $Arguments[$i + 1] -eq 'other.example.com'
+                }
+            }
+        }
+        It -Name 'names the host in the probe-failure error' -Test {
+            InModuleScope 'PS.GitHub' {
+                Mock -CommandName Invoke-Gh -MockWith {
+                    [PSCustomObject] @{ ExitCode = 1; Output = 'HTTP 401: Bad credentials'; Arguments = $Arguments; Duration = [System.TimeSpan]::Zero }
+                }
+                { Get-GhTokenExpiration -Hostname 'ghe.example.com' } | Should -Throw -ExpectedMessage '*ghe.example.com*'
+            }
+        }
+        It -Name 'rejects an empty -Hostname' -Test {
+            { Get-GhTokenExpiration -Hostname '' } | Should -Throw
+        }
+    }}
